@@ -1,0 +1,57 @@
+AGENDA & CASSA — GUIDA ALL'INSTALLAZIONE
+==========================================
+
+1) METTERE L'APP ONLINE (GitHub Pages, gratis)
+----------------------------------------------
+1. Vai su github.com e crea un account gratuito (es. nome utente "mariorossi").
+2. In alto a destra: "+" → "New repository". Nome: agenda. Lascia "Public". Crea.
+3. Nella pagina del repository: "uploading an existing file" → trascina TUTTI i file
+   della cartella agenda (index.html, app.js, styles.css, sw.js,
+   manifest.webmanifest e la cartella icons). Poi "Commit changes".
+4. Vai su Settings → Pages → Source: "Deploy from a branch",
+   Branch: "main" e cartella "/ (root)" → Save.
+5. Dopo 1-2 minuti l'app è su:  https://mariorossi.github.io/agenda/
+   NON cambiare più questo indirizzo: i dati sono legati all'indirizzo.
+
+Nota: il codice è pubblico ma i DATI NO. Stanno solo sul telefono e nella chat
+Telegram. Il codice del bot si inserisce nell'app e non va mai caricato su GitHub.
+
+2) INSTALLARE SULL'IPHONE
+-------------------------
+1. Apri l'indirizzo con SAFARI (non Chrome).
+2. Tocca Condividi (il quadrato con la freccia) → "Aggiungi alla schermata Home".
+3. D'ora in poi usa SEMPRE l'icona sulla Home. Non usare la pagina in Safari:
+   sono due archivi diversi.
+
+3) BACKUP AUTOMATICO SU TELEGRAM (5 minuti, una sola volta)
+-----------------------------------------------------------
+1. Su Telegram cerca @BotFather (con la spunta blu) → Avvia → scrivi /newbot
+2. Scegli un nome (es. "Backup Agenda") e un username che finisce con "bot"
+   (es. backup_agenda_lucia_bot).
+3. BotFather risponde con un codice tipo 123456789:AAH... → copialo.
+4. Apri il tuo nuovo bot (link nel messaggio di BotFather) e premi AVVIA.
+5. Nell'app: Impostazioni (ingranaggio) → Backup automatico su Telegram:
+   - incolla il codice nel campo "Codice del bot"
+   - tocca "Trova" (compila da solo l'ID chat)
+   - tocca "Salva", poi "Invia ora" per provare.
+6. Nella chat del bot deve arrivare un file "backup-agenda-....json". Fatto!
+
+Da quel momento, ogni volta che apre l'app e ci sono modifiche, il backup parte
+da solo (al massimo uno ogni 3 ore). I backup restano nella chat per sempre.
+
+4) RIPRISTINO (telefono nuovo o dati persi)
+-------------------------------------------
+1. Installa l'app come al punto 2.
+2. Su Telegram apri la chat del bot, tocca l'ultimo file di backup →
+   Condividi → "Salva su File".
+3. Nell'app: Impostazioni → "Ripristina da file" → scegli il file.
+4. Ricollega Telegram (punto 3, passo 5) con lo stesso codice del bot.
+
+Errore fatto oggi? Impostazioni → "Copie automatiche sul telefono" → Ripristina
+(torna ai dati com'erano alla prima apertura di quel giorno).
+
+5) AGGIORNARE L'APP
+-------------------
+Carica su GitHub i file nuovi al posto dei vecchi. I dati non vengono toccati.
+Al successivo avvio con internet l'app prende la nuova versione
+(se serve, chiudila e riaprila).
