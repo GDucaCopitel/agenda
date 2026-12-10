@@ -44,7 +44,7 @@ function defaults() {
     appointments: [],
     movements: [],
     accounts: defaultAccounts(),
-    settings: { autoProposte: true, minVisite: 2, orizzonte: 45, apertura: '09:00', chiusura: '19:00', passo: 30, giorniChiusi: [0], ultimoBackup: null,
+    settings: { autoProposte: true, minVisite: 2, orizzonte: 45, apertura: '09:00', chiusura: '19:00', passo: 30, giorniChiusi: [0], ultimoBackup: null, inserimento: 'rapido',
       catEntrata: [...LISTE.catEntrata.def], catUscita: [...LISTE.catUscita.def], metodi: [...LISTE.metodi.def] },
   };
 }
@@ -406,7 +406,8 @@ function viewCassa() {
     }
     const inn = x.tipo === 'entrata';
     const sub = [!acc ? accName(x.accountId) : '', x.categoria, x.metodo, c ? fullName(c) : ''].filter(Boolean).join(' · ');
-    list += `<button class="mov" data-mov="${x.id}"><div class="ic ${inn ? 'in' : 'out'}"><svg viewBox="0 0 24 24"><path d="${inn ? 'M12 19V5M5 12l7 7 7-7' : 'M12 5v14M5 12l7-7 7 7'}"/></svg></div>
+    const ico = x.categoria ? `<div class="ic cat" style="background:${catColor(x.categoria)}">${esc(catIcon(x.categoria))}</div>` : `<div class="ic ${inn ? 'in' : 'out'}"><svg viewBox="0 0 24 24"><path d="${inn ? 'M12 19V5M5 12l7 7 7-7' : 'M12 5v14M5 12l7-7 7 7'}"/></svg></div>`;
+    list += `<button class="mov" data-mov="${x.id}">${ico}
       <div class="grow" style="flex:1;min-width:0"><div class="appt-name">${esc(x.descrizione || x.categoria || (inn ? 'Entrata' : 'Uscita'))}</div><div class="appt-sub">${esc(sub)}</div></div>
       <div class="amt ${inn ? 'in' : 'out'}">${inn ? '+' : '−'}${eur(x.importo)}</div></button>`;
   }
@@ -435,12 +436,21 @@ function viewCassa() {
 /* ----- Impostazioni ----- */
 function viewImpostazioni() {
   const st = S.settings;
-  return `<h3>Conti</h3>
+  return `<h3>Inserimento entrate e uscite</h3>
+  <div class="card f">
+    <div class="seg" style="margin:0">
+      <button data-act="ins-modo" data-f="rapido" class="${st.inserimento !== 'classico' ? 'on' : ''}">⚡ Rapido (icone)</button>
+      <button data-act="ins-modo" data-f="classico" class="${st.inserimento === 'classico' ? 'on' : ''}">📝 Classico (modulo)</button>
+    </div>
+    <p class="hint">Scegli quale schermata usare per aggiungere entrate, uscite e trasferimenti.</p>
+  </div>
+
+  <h3>Conti</h3>
   <div class="card">${S.accounts.map(a => `<button class="list-btn" data-act="conto-modifica" data-id="${a.id}"><span><i class="acc-dot" style="--c:${esc(a.colore || '#8e3b5f')}"></i> <b>${esc(a.nome)}</b>${a.id === st.contoIncassi ? '<br><span class="small muted">Qui vanno gli incassi dei trattamenti</span>' : ''}</span><span>${eur(accBalance(a.id))} ›</span></button>`).join('')}
     <button class="btn sm" data-act="conto-nuovo" style="margin-top:10px">+ Aggiungi conto</button></div>
 
   ${Object.keys(LISTE).map(k => `<h3>${LISTE[k].titolo}</h3>
-  <div class="card">${lista(k).map((v, i) => `<div class="li-row"><span>${esc(v)}</span>
+  <div class="card">${lista(k).map((v, i) => `<div class="li-row">${k !== 'metodi' ? `<i class="li-ic" style="background:${catColor(v)}">${esc(catIcon(v))}</i>` : ''}<span>${esc(v)}</span>
       <button class="li-b" data-act="li-su" data-k="${k}" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Sposta su">↑</button>
       <button class="li-b" data-act="li-ren" data-k="${k}" data-i="${i}" aria-label="Rinomina">✎</button>
       <button class="li-b del" data-act="li-del" data-k="${k}" data-i="${i}" aria-label="Elimina">✕</button></div>`).join('') || '<div class="muted small">Nessuna voce</div>'}
@@ -470,7 +480,7 @@ function viewImpostazioni() {
   ${viewBackupSettings()}
   <h3>Zona pericolosa</h3>
   <div class="card"><button class="btn danger block" data-act="reset">Cancella tutti i dati</button></div>
-  <p class="hint" style="text-align:center">Agenda &amp; Cassa · v1.3</p>`;
+  <p class="hint" style="text-align:center">Agenda &amp; Cassa · v1.4</p>`;
 }
 
 /* ---------- Binding dei campi della vista ---------- */
@@ -613,6 +623,10 @@ function openIncasso(a) {
 
 /* ---------- Form: movimento (entrata/uscita/trasferimento) ---------- */
 function movForm(m, pre = {}) {
+  if (S.settings.inserimento !== 'classico' && !pre.classico) return movFormRapido(m, pre);
+  return movFormClassico(m, pre);
+}
+function movFormClassico(m, pre = {}) {
   const isNew = !m;
   const defAcc = ui.conto || S.settings.contoIncassi || S.accounts[0].id;
   const x = m ? { ...m } : Object.assign({ tipo: 'entrata', importo: '', data: today(), categoria: '', metodo: 'Contanti', clientId: '', descrizione: '', appointmentId: '', accountId: defAcc, toAccountId: '' }, pre);
@@ -679,6 +693,138 @@ function movForm(m, pre = {}) {
       } else Object.assign(mById(m.id), obj);
       save(); closeSheet(); render();
       toast({ entrata: 'Entrata registrata', uscita: 'Uscita registrata', trasferimento: 'Trasferimento registrato' }[tipo]);
+    };
+  });
+}
+
+/* ---------- Inserimento rapido (icone) ---------- */
+const ICONE = [['tratt', '💅'], ['manicure', '💅'], ['unghie', '💅'], ['pedicure', '🦶'], ['viso', '🧖‍♀️'], ['massagg', '💆‍♀️'], ['capell', '💇‍♀️'], ['ceret', '🪒'],
+  ['vendit', '🛍️'], ['prodott', '🧴'], ['affitt', '🏠'], ['utenz', '💡'], ['luce', '💡'], ['gas', '🔥'], ['acqua', '🚰'], ['attrezz', '🧰'],
+  ['tass', '🧾'], ['contribut', '🧾'], ['stipend', '💼'], ['ricaric', '🔋'], ['spesa', '🛒'], ['aliment', '🛒'], ['benzin', '⛽'], ['carbur', '⛽'],
+  ['auto', '🚗'], ['salute', '💊'], ['farmac', '💊'], ['sport', '💪'], ['palestr', '💪'], ['abbonam', '📺'], ['telefon', '📱'], ['internet', '📶'],
+  ['regal', '🎁'], ['ristor', '🍽️'], ['bar', '☕'], ['viagg', '✈️'], ['vacanz', '🏖️'], ['formaz', '🎓'], ['corso', '🎓'], ['pubblic', '📣'],
+  ['marketing', '📣'], ['banca', '🏦'], ['commission', '🏦'], ['finanz', '💸'], ['prestit', '💸'], ['mutuo', '🏦'], ['risparm', '🐷'], ['mancia', '🪙'],
+  ['contant', '💶'], ['carta', '💳'], ['bonific', '🏦'], ['satispay', '📲'], ['paypal', '📲'], ['pulizi', '🧽'], ['casa', '🏠'], ['figli', '🧸'],
+  ['animal', '🐾'], ['vestit', '👗'], ['abbigl', '👗'], ['svago', '🎉'], ['uscit', '🍸'], ['altro', '•••']];
+const CAT_COL = ['#e5484d', '#f76b15', '#e6a01f', '#30a46c', '#12a594', '#0091ff', '#6e56cf', '#d6409f', '#8e3b5f', '#5b6b78'];
+function catIcon(n) { const l = n.toLowerCase(); const f = ICONE.find(([k]) => l.includes(k)); return f ? f[1] : (n.trim()[0] || '?').toUpperCase(); }
+function catColor(n) {
+  for (const [k, off] of [['catUscita', 0], ['catEntrata', 3]]) { const i = lista(k).indexOf(n); if (i >= 0) return CAT_COL[(i + off) % CAT_COL.length]; }
+  let h = 0; for (const ch of n.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) | 0; return CAT_COL[Math.abs(h) % CAT_COL.length]; }
+
+function movFormRapido(m, pre = {}) {
+  const isNew = !m;
+  const defAcc = ui.conto || S.settings.contoIncassi || S.accounts[0].id;
+  const x = m ? { ...m } : Object.assign({ tipo: 'uscita', importo: '', data: today(), categoria: '', metodo: '', clientId: '', descrizione: '', appointmentId: '', accountId: defAcc, toAccountId: '' }, pre);
+  if (isNew && !pre.appointmentId) x.categoria = ''; // nuovo movimento: la categoria si sceglie toccando l'icona
+  const st = { tipo: x.tipo, acc: x.accountId || defAcc, to: x.toAccountId || (S.accounts.find(a => a.id !== (x.accountId || defAcc)) || {}).id || '', cat: x.categoria || '', data: x.data, met: x.metodo || '' };
+  if (st.tipo === 'entrata' && !st.cat && x.appointmentId) st.cat = lista('catEntrata')[0] || '';
+  const d0 = today(), d1 = addDays(d0, -1), d2 = addDays(d0, -2);
+  const ddmm = ds => `${+ds.slice(8)}/${+ds.slice(5, 7)}`;
+  const accChips = (sel, g) => S.accounts.map(a => `<button type="button" class="qchip ${a.id === sel ? 'on' : ''}" data-g="${g}" data-v="${a.id}" style="--c:${esc(a.colore || '#8e3b5f')}"><i class="acc-dot"></i>${esc(a.nome)}</button>`).join('');
+  const catGrid = () => {
+    const L = lista(st.tipo === 'entrata' ? 'catEntrata' : 'catUscita').slice();
+    if (st.cat && !L.includes(st.cat)) L.push(st.cat);
+    if (!L.length) return '<div class="muted small">Nessuna categoria: aggiungile dalle Impostazioni.</div>';
+    return L.map(c => `<button type="button" class="qcat ${c === st.cat ? 'on' : ''}" data-g="cat" data-v="${esc(c)}"><span class="qcat-ic" style="background:${catColor(c)}">${esc(catIcon(c))}</span><span class="qcat-l">${esc(c)}</span></button>`).join('');
+  };
+  const metChips = () => { const L = lista('metodi').slice(); if (st.met && !L.includes(st.met)) L.push(st.met); return L.map(k => `<button type="button" class="qchip sm ${k === st.met ? 'on' : ''}" data-g="met" data-v="${esc(k)}">${esc(k)}</button>`).join(''); };
+  const custom = ![d0, d1, d2].includes(st.data);
+  const cOpts = S.clients.slice().sort(nameSort).map(c => `<option value="${c.id}" ${c.id === x.clientId ? 'selected' : ''}>${esc(fullName(c))}</option>`).join('');
+  openSheet(`<div class="q" id="q">
+    <div class="q-tipo">
+      <button type="button" data-tipo="uscita" class="${st.tipo === 'uscita' ? 'on' : ''}">Uscita</button>
+      <button type="button" data-tipo="entrata" class="${st.tipo === 'entrata' ? 'on' : ''}">Entrata</button>
+      <button type="button" data-tipo="trasferimento" class="${st.tipo === 'trasferimento' ? 'on' : ''}">Trasferimento</button>
+    </div>
+    <label class="q-amount t-${st.tipo}"><span class="q-sign">${st.tipo === 'entrata' ? '+' : st.tipo === 'uscita' ? '−' : '⇄'}</span>
+      <input id="qImp" inputmode="decimal" placeholder="0" value="${x.importo !== '' && x.importo != null ? String(x.importo).replace('.', ',') : ''}" autocomplete="off"><span class="q-eur">€</span></label>
+
+    <div class="q-lab" id="qAccLab">${st.tipo === 'trasferimento' ? 'Dal conto' : 'Conto'}</div>
+    <div class="q-row">${accChips(st.acc, 'acc')}</div>
+    <div id="qTo" ${st.tipo === 'trasferimento' ? '' : 'hidden'}><div class="q-lab">Al conto</div><div class="q-row">${accChips(st.to, 'to')}</div></div>
+
+    <div id="qCatWrap" ${st.tipo === 'trasferimento' ? 'hidden' : ''}><div class="q-lab">Categoria</div><div class="q-grid" id="qCat">${catGrid()}</div></div>
+
+    <div class="q-lab">Quando</div>
+    <div class="q-row">
+      <button type="button" class="qchip date ${st.data === d0 ? 'on' : ''}" data-g="data" data-v="${d0}"><b>${ddmm(d0)}</b>oggi</button>
+      <button type="button" class="qchip date ${st.data === d1 ? 'on' : ''}" data-g="data" data-v="${d1}"><b>${ddmm(d1)}</b>ieri</button>
+      <button type="button" class="qchip date ${st.data === d2 ? 'on' : ''}" data-g="data" data-v="${d2}"><b>${ddmm(d2)}</b>2 giorni fa</button>
+      <label class="qchip date pick ${custom ? 'on' : ''}" id="qPick"><b id="qPickTxt">${custom ? ddmm(st.data) : '📅'}</b>${custom ? esc(fmtDate(st.data, { weekday: 'short' })) : 'altro giorno'}<input type="date" id="qDate" value="${st.data}"></label>
+    </div>
+
+    <div id="qMetWrap" ${st.tipo === 'trasferimento' ? 'hidden' : ''}><div class="q-lab">Pagamento</div><div class="q-row">${metChips()}</div></div>
+    <div id="qCli" ${st.tipo === 'entrata' ? '' : 'hidden'}><div class="q-lab">Cliente (facoltativo)</div><select id="qClient" class="q-input"><option value="">—</option>${cOpts}</select></div>
+    <div class="q-lab">Commento</div>
+    <input id="qDesc" class="q-input" value="${esc(x.descrizione || '')}" placeholder="Aggiungi un commento">
+
+    <div class="q-foot">
+      ${isNew ? '' : '<button type="button" class="btn danger" id="qDel">Elimina</button>'}
+      <button type="button" class="btn primary q-add" id="qAdd">${isNew ? 'Aggiungi' : 'Salva'}</button>
+    </div>
+    <button type="button" class="q-alt" id="qAlt">Usa il modulo classico</button>
+  </div>`, root => {
+    const imp = $('#qImp', root), addBtn = $('#qAdd', root), amt = $('.q-amount', root);
+    const refresh = () => {
+      const v = parseNum(imp.value);
+      addBtn.disabled = !(v > 0) || (st.tipo === 'trasferimento' && st.acc === st.to);
+      addBtn.textContent = isNew ? (v > 0 ? `Aggiungi ${eur(v)}` : 'Aggiungi') : 'Salva';
+    };
+    imp.addEventListener('input', refresh); refresh();
+    if (isNew && !imp.value) setTimeout(() => imp.focus(), 280);
+    const pickRow = (g, v) => $$(`[data-g="${g}"]`, root).forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    root.onclick = e => {
+      const tb = e.target.closest('[data-tipo]');
+      if (tb) {
+        st.tipo = tb.dataset.tipo; st.cat = '';
+        $$('[data-tipo]', root).forEach(b => b.classList.toggle('on', b === tb));
+        const tr = st.tipo === 'trasferimento';
+        amt.className = 'q-amount t-' + st.tipo; $('.q-sign', root).textContent = st.tipo === 'entrata' ? '+' : st.tipo === 'uscita' ? '−' : '⇄';
+        $('#qAccLab', root).textContent = tr ? 'Dal conto' : 'Conto';
+        $('#qTo', root).hidden = !tr; $('#qCatWrap', root).hidden = tr; $('#qMetWrap', root).hidden = tr; $('#qCli', root).hidden = st.tipo !== 'entrata';
+        if (tr && st.to === st.acc) { const o = S.accounts.find(a => a.id !== st.acc); if (o) { st.to = o.id; pickRow('to', st.to); } }
+        $('#qCat', root).innerHTML = catGrid(); refresh(); return;
+      }
+      const b = e.target.closest('[data-g]'); if (!b) return;
+      const g = b.dataset.g, v = b.dataset.v;
+      if (g === 'acc') st.acc = v;
+      if (g === 'to') st.to = v;
+      if (g === 'cat') st.cat = st.cat === v ? '' : v;
+      if (g === 'met') st.met = st.met === v ? '' : v;
+      if (g === 'data') { st.data = v; $('#qPick', root).classList.remove('on'); $('#qPickTxt', root).textContent = '📅'; }
+      if (g === 'cat' || g === 'met') pickRow(g, g === 'cat' ? st.cat : st.met); else pickRow(g, v);
+      refresh();
+    };
+    $('#qDate', root).addEventListener('change', e => {
+      if (!e.target.value) return;
+      st.data = e.target.value; pickRow('data', '__');
+      $('#qPick', root).classList.add('on'); $('#qPickTxt', root).textContent = ddmm(st.data);
+    });
+    $('#qAlt', root).onclick = () => movFormClassico(m, { ...pre, tipo: st.tipo, accountId: st.acc, importo: parseNum(imp.value) || '', data: st.data, descrizione: $('#qDesc', root).value });
+    const del = $('#qDel', root);
+    if (del) del.onclick = () => {
+      if (!confirm('Eliminare questo movimento?')) return;
+      S.movements = S.movements.filter(z => z.id !== m.id);
+      S.appointments.forEach(a => { if (a.movementId === m.id) a.movementId = ''; });
+      save(); closeSheet(); render(); toast('Eliminato');
+    };
+    addBtn.onclick = () => {
+      const v = parseNum(imp.value); if (!(v > 0)) return;
+      const tr = st.tipo === 'trasferimento';
+      if (tr && st.acc === st.to) { toast('Scegli due conti diversi'); return; }
+      const obj = {
+        tipo: st.tipo, importo: v, data: st.data, accountId: st.acc, toAccountId: tr ? st.to : '',
+        categoria: tr ? '' : st.cat, metodo: tr ? '' : st.met, descrizione: $('#qDesc', root).value.trim(),
+        clientId: st.tipo === 'entrata' ? $('#qClient', root).value : '',
+      };
+      if (isNew) {
+        const nm = { id: uid(), ...obj, appointmentId: st.tipo === 'entrata' ? (x.appointmentId || '') : '', creato: Date.now() };
+        S.movements.push(nm);
+        if (nm.appointmentId) { const a = aById(nm.appointmentId); if (a) a.movementId = nm.id; }
+      } else Object.assign(mById(m.id), obj);
+      save(); closeSheet(); render();
+      toast({ entrata: 'Entrata registrata', uscita: 'Uscita registrata', trasferimento: 'Trasferimento registrato' }[st.tipo]);
     };
   });
 }
@@ -983,6 +1129,7 @@ document.addEventListener('click', e => {
       case 'nuovo-trasf': movForm(null, { tipo: 'trasferimento' }); break;
       case 'conto': ui.conto = id || ''; render(); break;
       case 'conto-nuovo': contoForm(null); break;
+      case 'ins-modo': S.settings.inserimento = act.dataset.f; save(); render(); toast(act.dataset.f === 'classico' ? 'Modulo classico attivo' : 'Inserimento rapido attivo'); break;
       case 'li-add': case 'li-ren': case 'li-del': case 'li-su': listaAzione(k, act.dataset.k, +act.dataset.i); break;
       case 'conto-modifica': contoForm(accById(id)); break;
       case 'nuova-uscita': movForm(null, { tipo: 'uscita', categoria: 'Prodotti' }); break;
