@@ -197,3 +197,9 @@ h3{font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted
 .actions.three .btn{padding:11px 6px;font-size:14px}
 .swatch{display:inline-block!important;width:34px;height:34px;padding:0!important;border-radius:10px!important;border:3px solid transparent!important}
 .days-pick input:checked+.swatch{border-color:var(--ink)!important}
+.li-row{display:flex;align-items:center;gap:4px;padding:6px 0;border-bottom:1px solid var(--line)}
+.li-row:last-of-type{border-bottom:0}
+.li-row span{flex:1}
+.li-b{width:38px;height:36px;border-radius:10px;background:var(--grey-soft);font-size:16px}
+.li-b:disabled{opacity:.3}
+.li-b.del{color:var(--red);background:var(--red-soft)}

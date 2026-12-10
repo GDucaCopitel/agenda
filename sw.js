@@ -1,6 +1,6 @@
 // Cache dei file dell'app per funzionare anche offline.
 // Quando aggiorni i file, cambia il numero di versione qui sotto.
-const CACHE = 'agenda-v1.3';
+const CACHE = 'agenda-v1.4';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });

@@ -24,9 +24,13 @@ const parseNum = v => { let s = String(v ?? '').trim().replace(/\s|€/g, ''); i
 const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const GIORNI = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
 const STATI = { proposto: 'Da confermare', confermato: 'Confermato', completato: 'Fatto', annullato: 'Annullato' };
-const CAT_IN = ['Trattamento', 'Vendita prodotti', 'Altro'];
-const CAT_OUT = ['Prodotti', 'Affitto', 'Utenze', 'Attrezzatura', 'Tasse e contributi', 'Altro'];
-const METODI = ['Contanti', 'Carta', 'Bonifico', 'Satispay', 'Altro'];
+// Liste personalizzabili dalle Impostazioni
+const LISTE = {
+  catEntrata: { titolo: 'Categorie entrate', campo: 'categoria', tipo: 'entrata', def: ['Trattamento', 'Vendita prodotti', 'Altro'] },
+  catUscita: { titolo: 'Categorie uscite', campo: 'categoria', tipo: 'uscita', def: ['Prodotti', 'Affitto', 'Utenze', 'Attrezzatura', 'Tasse e contributi', 'Altro'] },
+  metodi: { titolo: 'Metodi di pagamento', campo: 'metodo', tipo: null, def: ['Contanti', 'Carta', 'Bonifico', 'Satispay', 'Altro'] },
+};
+const lista = k => (S && Array.isArray(S.settings[k])) ? S.settings[k] : LISTE[k].def;
 
 /* ---------- Dati ---------- */
 function defaults() {
@@ -40,7 +44,8 @@ function defaults() {
     appointments: [],
     movements: [],
     accounts: defaultAccounts(),
-    settings: { autoProposte: true, minVisite: 2, orizzonte: 45, apertura: '09:00', chiusura: '19:00', passo: 30, giorniChiusi: [0], ultimoBackup: null },
+    settings: { autoProposte: true, minVisite: 2, orizzonte: 45, apertura: '09:00', chiusura: '19:00', passo: 30, giorniChiusi: [0], ultimoBackup: null,
+      catEntrata: [...LISTE.catEntrata.def], catUscita: [...LISTE.catUscita.def], metodi: [...LISTE.metodi.def] },
   };
 }
 function defaultAccounts() {
@@ -434,6 +439,13 @@ function viewImpostazioni() {
   <div class="card">${S.accounts.map(a => `<button class="list-btn" data-act="conto-modifica" data-id="${a.id}"><span><i class="acc-dot" style="--c:${esc(a.colore || '#8e3b5f')}"></i> <b>${esc(a.nome)}</b>${a.id === st.contoIncassi ? '<br><span class="small muted">Qui vanno gli incassi dei trattamenti</span>' : ''}</span><span>${eur(accBalance(a.id))} ›</span></button>`).join('')}
     <button class="btn sm" data-act="conto-nuovo" style="margin-top:10px">+ Aggiungi conto</button></div>
 
+  ${Object.keys(LISTE).map(k => `<h3>${LISTE[k].titolo}</h3>
+  <div class="card">${lista(k).map((v, i) => `<div class="li-row"><span>${esc(v)}</span>
+      <button class="li-b" data-act="li-su" data-k="${k}" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Sposta su">↑</button>
+      <button class="li-b" data-act="li-ren" data-k="${k}" data-i="${i}" aria-label="Rinomina">✎</button>
+      <button class="li-b del" data-act="li-del" data-k="${k}" data-i="${i}" aria-label="Elimina">✕</button></div>`).join('') || '<div class="muted small">Nessuna voce</div>'}
+    <button class="btn sm" data-act="li-add" data-k="${k}" style="margin-top:10px">+ Aggiungi</button></div>`).join('')}
+
   <h3>Trattamenti e prezzi</h3>
   <div class="card">${S.treatments.map(t => `<button class="list-btn" data-act="tratt" data-id="${t.id}"><span><b>${esc(t.nome)}</b><br><span class="small muted">${t.durata} min</span></span><span>${eur(t.prezzo)} ›</span></button>`).join('') || '<div class="muted">Nessun trattamento</div>'}
     <button class="btn sm" data-act="tratt" style="margin-top:10px">+ Aggiungi trattamento</button></div>
@@ -458,7 +470,7 @@ function viewImpostazioni() {
   ${viewBackupSettings()}
   <h3>Zona pericolosa</h3>
   <div class="card"><button class="btn danger block" data-act="reset">Cancella tutti i dati</button></div>
-  <p class="hint" style="text-align:center">Agenda &amp; Cassa · v1.2</p>`;
+  <p class="hint" style="text-align:center">Agenda &amp; Cassa · v1.3</p>`;
 }
 
 /* ---------- Binding dei campi della vista ---------- */
@@ -605,7 +617,13 @@ function movForm(m, pre = {}) {
   const defAcc = ui.conto || S.settings.contoIncassi || S.accounts[0].id;
   const x = m ? { ...m } : Object.assign({ tipo: 'entrata', importo: '', data: today(), categoria: '', metodo: 'Contanti', clientId: '', descrizione: '', appointmentId: '', accountId: defAcc, toAccountId: '' }, pre);
   if (x.tipo === 'trasferimento' && !x.toAccountId) x.toAccountId = (S.accounts.find(a => a.id !== x.accountId) || {}).id || '';
-  const catOpts = tipo => (tipo === 'entrata' ? CAT_IN : CAT_OUT).map(k => `<option ${k === x.categoria ? 'selected' : ''}>${k}</option>`).join('');
+  // opzioni dalle liste personalizzate; se il movimento ha una voce non più in lista, la mantiene
+  const optList = (arr, sel, keep) => {
+    const L = arr.slice(); if (keep && sel && !L.includes(sel)) L.push(sel);
+    if (!L.length) return '<option value="">—</option>';
+    return L.map(k => `<option value="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(k)}</option>`).join('');
+  };
+  const catOpts = tipo => optList(lista(tipo === 'uscita' ? 'catUscita' : 'catEntrata'), x.categoria, !isNew && tipo === m?.tipo);
   const cOpts = S.clients.slice().sort(nameSort).map(c => `<option value="${c.id}" ${c.id === x.clientId ? 'selected' : ''}>${esc(fullName(c))}</option>`).join('');
   const aOpts = sel => S.accounts.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.nome)}</option>`).join('');
   const titolo = t => isNew ? ({ entrata: 'Nuova entrata', uscita: 'Nuova uscita', trasferimento: 'Trasferimento' }[t]) : (t === 'trasferimento' ? 'Trasferimento' : 'Movimento');
@@ -615,7 +633,7 @@ function movForm(m, pre = {}) {
     <label>Importo €</label><input name="importo" inputmode="decimal" placeholder="0,00" value="${x.importo !== '' && x.importo != null ? String(x.importo).replace('.', ',') : ''}" style="font-size:22px;font-weight:700" required>
     <div class="nt" ${x.tipo === 'trasferimento' ? 'hidden' : ''}><label>Conto</label><select name="accountId">${aOpts(x.accountId)}</select></div>
     <div class="tr two" ${x.tipo === 'trasferimento' ? '' : 'hidden'}><div><label>Dal conto</label><select name="daConto">${aOpts(x.accountId)}</select></div><div><label>Al conto</label><select name="aConto">${aOpts(x.toAccountId)}</select></div></div>
-    <div class="two"><div><label>Data</label><input type="date" name="data" value="${x.data}" required></div><div class="nt" ${x.tipo === 'trasferimento' ? 'hidden' : ''}><label>Pagamento</label><select name="metodo">${METODI.map(k => `<option ${k === x.metodo ? 'selected' : ''}>${k}</option>`).join('')}</select></div></div>
+    <div class="two"><div><label>Data</label><input type="date" name="data" value="${x.data}" required></div><div class="nt" ${x.tipo === 'trasferimento' ? 'hidden' : ''}><label>Pagamento</label><select name="metodo">${optList(lista('metodi'), x.metodo, !isNew)}</select></div></div>
     <div class="nt" ${x.tipo === 'trasferimento' ? 'hidden' : ''}><label>Categoria</label><select name="categoria">${catOpts(x.tipo === 'trasferimento' ? 'entrata' : x.tipo)}</select></div>
     <label>Descrizione</label><input name="descrizione" value="${esc(x.descrizione || '')}" placeholder="${x.tipo === 'trasferimento' ? 'Es. accantono per le tasse' : 'Es. manicure, ordine prodotti…'}">
     <div id="cliWrap" ${x.tipo !== 'entrata' ? 'hidden' : ''}><label>Cliente (facoltativo)</label><select name="clientId"><option value="">—</option>${cOpts}</select></div>
@@ -919,6 +937,28 @@ function viewBackupSettings() {
   </div>`;
 }
 
+/* ---------- Gestione liste personalizzate ---------- */
+function listaAzione(az, k, i) {
+  const L = S.settings[k] = lista(k).slice(), cfg = LISTE[k];
+  const ok = n => n && !L.some((v, j) => j !== i && v.toLowerCase() === n.toLowerCase());
+  if (az === 'li-add') {
+    const n = (prompt(`Nuova voce per "${cfg.titolo}":`) || '').trim();
+    if (!n) return; if (!ok(n)) { alert('Questa voce esiste già.'); return; }
+    L.push(n);
+  } else if (az === 'li-ren') {
+    const old = L[i], n = (prompt('Nuovo nome:', old) || '').trim();
+    if (!n || n === old) return; if (!ok(n)) { alert('Questa voce esiste già.'); return; }
+    L[i] = n;
+    // aggiorna anche i movimenti già registrati
+    S.movements.forEach(m => { if (m[cfg.campo] === old && (!cfg.tipo || m.tipo === cfg.tipo)) m[cfg.campo] = n; });
+  } else if (az === 'li-del') {
+    const n = S.movements.filter(m => m[cfg.campo] === L[i] && (!cfg.tipo || m.tipo === cfg.tipo)).length;
+    if (!confirm(`Togliere "${L[i]}" dalla lista?` + (n ? `\n${n} movimenti già registrati la mantengono.` : ''))) return;
+    L.splice(i, 1);
+  } else if (az === 'li-su' && i > 0) { [L[i - 1], L[i]] = [L[i], L[i - 1]]; }
+  save(); render();
+}
+
 /* ---------- Click globali ---------- */
 document.addEventListener('click', e => {
   if (e.target.closest('#sheet')) return;
@@ -943,6 +983,7 @@ document.addEventListener('click', e => {
       case 'nuovo-trasf': movForm(null, { tipo: 'trasferimento' }); break;
       case 'conto': ui.conto = id || ''; render(); break;
       case 'conto-nuovo': contoForm(null); break;
+      case 'li-add': case 'li-ren': case 'li-del': case 'li-su': listaAzione(k, act.dataset.k, +act.dataset.i); break;
       case 'conto-modifica': contoForm(accById(id)); break;
       case 'nuova-uscita': movForm(null, { tipo: 'uscita', categoria: 'Prodotti' }); break;
       case 'impostazioni': ui.sub = { type: 'impostazioni' }; render(); window.scrollTo(0, 0); break;
