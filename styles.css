@@ -182,3 +182,18 @@ h3{font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted
 .toast{position:fixed;left:50%;bottom:calc(150px + var(--bot));transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;
   padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:all .2s;z-index:60;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%)}
+
+/* Conti */
+.acc-strip{display:flex;gap:8px;overflow-x:auto;margin:0 -12px 12px;padding:2px 12px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.acc-strip::-webkit-scrollbar{display:none}
+.acc{flex:none;min-width:118px;text-align:left;background:var(--card);border-radius:14px;padding:10px 12px;border:2px solid transparent;box-shadow:0 1px 2px rgba(60,30,40,.05)}
+.acc.on{border-color:var(--c,var(--ink))}
+.acc .acc-n{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+.acc b{display:block;font-size:16px;margin-top:2px;white-space:nowrap}
+.acc.add{background:transparent;border:1.5px dashed #d9ccd2;box-shadow:none}
+.acc.add .acc-n{color:var(--accent)}
+.acc-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c,var(--accent))}
+.mov .ic.tr{background:var(--grey-soft);color:var(--ink)}
+.actions.three .btn{padding:11px 6px;font-size:14px}
+.swatch{display:inline-block!important;width:34px;height:34px;padding:0!important;border-radius:10px!important;border:3px solid transparent!important}
+.days-pick input:checked+.swatch{border-color:var(--ink)!important}

@@ -39,8 +39,16 @@ function defaults() {
     ],
     appointments: [],
     movements: [],
+    accounts: defaultAccounts(),
     settings: { autoProposte: true, minVisite: 2, orizzonte: 45, apertura: '09:00', chiusura: '19:00', passo: 30, giorniChiusi: [0], ultimoBackup: null },
   };
+}
+function defaultAccounts() {
+  return [
+    { id: uid(), nome: 'Lavoro', saldoIniziale: 0, colore: '#8e3b5f' },
+    { id: uid(), nome: 'Personale', saldoIniziale: 0, colore: '#2f6f9e' },
+    { id: uid(), nome: 'Risparmi', saldoIniziale: 0, colore: '#2f7d5b' },
+  ];
 }
 function load() {
   let d = null;
@@ -52,6 +60,10 @@ function normalize(d) {
   if (!d || typeof d !== 'object') return def;
   d.settings = Object.assign(def.settings, d.settings || {});
   for (const k of ['clients', 'treatments', 'appointments', 'movements']) if (!Array.isArray(d[k])) d[k] = [];
+  if (!Array.isArray(d.accounts) || !d.accounts.length) d.accounts = defaultAccounts();
+  const ids = new Set(d.accounts.map(a => a.id));
+  d.movements.forEach(m => { if (!ids.has(m.accountId)) m.accountId = d.accounts[0].id; });
+  if (!ids.has(d.settings.contoIncassi)) d.settings.contoIncassi = d.accounts[0].id;
   return d;
 }
 function save() {
@@ -59,13 +71,27 @@ function save() {
 }
 
 let S = load();
-const ui = { tab: 'calendario', sub: null, calMonth: today().slice(0, 7), selDay: today(), listFilter: 'prossimi', q: '', cq: '', cassaMonth: today().slice(0, 7), cassaFilter: 'tutti' };
+const ui = { tab: 'calendario', sub: null, calMonth: today().slice(0, 7), selDay: today(), listFilter: 'prossimi', q: '', cq: '', cassaMonth: today().slice(0, 7), cassaFilter: 'tutti', conto: '' };
 
 /* ---------- Helper ---------- */
 const cById = id => S.clients.find(c => c.id === id);
 const tById = id => S.treatments.find(t => t.id === id);
 const aById = id => S.appointments.find(a => a.id === id);
 const mById = id => S.movements.find(m => m.id === id);
+const accById = id => S.accounts.find(a => a.id === id);
+const accName = id => accById(id)?.nome || '—';
+const COLORI = ['#8e3b5f', '#2f6f9e', '#2f7d5b', '#a86b12', '#6b4fa0', '#b5473a', '#4a5560'];
+// Effetto di un movimento sul saldo di un conto
+function movDelta(m, accId) {
+  const v = +m.importo || 0;
+  if (m.tipo === 'trasferimento') return (m.toAccountId === accId ? v : 0) - (m.accountId === accId ? v : 0);
+  if (m.accountId !== accId) return 0;
+  return m.tipo === 'entrata' ? v : -v;
+}
+function accBalance(accId, until) {
+  const a = accById(accId);
+  return (+a?.saldoIniziale || 0) + S.movements.filter(m => !until || m.data <= until).reduce((s, m) => s + movDelta(m, accId), 0);
+}
 const fullName = c => [c.nome, c.cognome].filter(Boolean).join(' ') || 'Senza nome';
 const apptTitle = a => { const c = cById(a.clientId); return c ? fullName(c) : (a.titolo || 'Appuntamento'); };
 const apptTreat = a => { const t = tById(a.treatmentId); return t ? t.nome : (a.trattamento || ''); };
@@ -335,51 +361,80 @@ function viewCliente(id) {
 /* ----- Cassa ----- */
 function viewCassa() {
   const mm = ui.cassaMonth, [y, m] = mm.split('-').map(Number);
-  const L = S.movements.filter(x => x.data.startsWith(mm));
-  const sum = (arr, tipo) => arr.filter(x => x.tipo === tipo).reduce((s, x) => s + (+x.importo || 0), 0);
-  const ent = sum(L, 'entrata'), usc = sum(L, 'uscita');
-  const Y = S.movements.filter(x => x.data.startsWith(String(y)));
-  const yEnt = sum(Y, 'entrata'), yUsc = sum(Y, 'uscita');
+  if (ui.conto && !accById(ui.conto)) ui.conto = '';
+  const acc = ui.conto;
+  // movimenti rilevanti per il conto selezionato (o tutti)
+  const rel = x => !acc || x.accountId === acc || x.toAccountId === acc;
+  const L = S.movements.filter(x => x.data.startsWith(mm) && rel(x));
+  const sumT = (arr, tipo) => arr.filter(x => x.tipo === tipo).reduce((s, x) => s + (+x.importo || 0), 0);
+  const ent = sumT(L, 'entrata'), usc = sumT(L, 'uscita');
+  const trIn = acc ? L.filter(x => x.tipo === 'trasferimento' && x.toAccountId === acc).reduce((s, x) => s + (+x.importo || 0), 0) : 0;
+  const trOut = acc ? L.filter(x => x.tipo === 'trasferimento' && x.accountId === acc).reduce((s, x) => s + (+x.importo || 0), 0) : 0;
+  const Y = S.movements.filter(x => x.data.startsWith(String(y)) && rel(x));
+  const yEnt = sumT(Y, 'entrata'), yUsc = sumT(Y, 'uscita');
   let shown = L.slice();
-  if (ui.cassaFilter === 'entrate') shown = shown.filter(x => x.tipo === 'entrata');
-  if (ui.cassaFilter === 'uscite') shown = shown.filter(x => x.tipo === 'uscita');
+  if (ui.cassaFilter === 'entrate') shown = shown.filter(x => x.tipo === 'entrata' || (acc && x.tipo === 'trasferimento' && x.toAccountId === acc));
+  if (ui.cassaFilter === 'uscite') shown = shown.filter(x => x.tipo === 'uscita' || (acc && x.tipo === 'trasferimento' && x.accountId === acc));
+  if (ui.cassaFilter === 'trasf') shown = shown.filter(x => x.tipo === 'trasferimento');
   shown.sort((a, b) => b.data.localeCompare(a.data) || (b.creato || 0) - (a.creato || 0));
   const cats = {};
   L.filter(x => x.tipo === 'uscita').forEach(x => cats[x.categoria || 'Altro'] = (cats[x.categoria || 'Altro'] || 0) + (+x.importo || 0));
   const catHtml = Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) =>
     `<div style="margin:8px 0"><div class="kv" style="border:0;padding:0"><span>${esc(k)}</span><span>${eur(v)}</span></div><div class="bar"><i style="width:${usc ? Math.round(v / usc * 100) : 0}%"></i></div></div>`).join('');
+  // saldi dei conti
+  const tot = S.accounts.reduce((s, a) => s + accBalance(a.id), 0);
+  const chips = `<div class="acc-strip">
+    <button class="acc ${!acc ? 'on' : ''}" data-act="conto" data-id=""><span class="acc-n">Tutti i conti</span><b>${eur(tot)}</b></button>
+    ${S.accounts.map(a => { const b = accBalance(a.id); return `<button class="acc ${acc === a.id ? 'on' : ''}" data-act="conto" data-id="${a.id}" style="--c:${esc(a.colore || '#8e3b5f')}"><span class="acc-n"><i class="acc-dot"></i>${esc(a.nome)}</span><b style="${b < 0 ? 'color:var(--red)' : ''}">${eur(b)}</b></button>`; }).join('')}
+    <button class="acc add" data-act="conto-nuovo"><span class="acc-n">+ Nuovo conto</span><b>&nbsp;</b></button>
+  </div>`;
   let list = '', last = '';
   for (const x of shown) {
     if (x.data !== last) { list += `<div class="group-h">${esc(fmtLong(x.data))}</div>`; last = x.data; }
-    const c = cById(x.clientId), inn = x.tipo === 'entrata';
-    const sub = [x.categoria, x.metodo, c ? fullName(c) : ''].filter(Boolean).join(' · ');
+    const c = cById(x.clientId);
+    if (x.tipo === 'trasferimento') {
+      const sign = !acc ? 0 : (x.toAccountId === acc ? 1 : -1);
+      list += `<button class="mov" data-mov="${x.id}"><div class="ic tr"><svg viewBox="0 0 24 24"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg></div>
+        <div class="grow" style="flex:1;min-width:0"><div class="appt-name">${esc(x.descrizione || 'Trasferimento')}</div><div class="appt-sub">${esc(accName(x.accountId))} → ${esc(accName(x.toAccountId))}</div></div>
+        <div class="amt ${sign > 0 ? 'in' : sign < 0 ? 'out' : ''}">${sign > 0 ? '+' : sign < 0 ? '−' : ''}${eur(x.importo)}</div></button>`;
+      continue;
+    }
+    const inn = x.tipo === 'entrata';
+    const sub = [!acc ? accName(x.accountId) : '', x.categoria, x.metodo, c ? fullName(c) : ''].filter(Boolean).join(' · ');
     list += `<button class="mov" data-mov="${x.id}"><div class="ic ${inn ? 'in' : 'out'}"><svg viewBox="0 0 24 24"><path d="${inn ? 'M12 19V5M5 12l7 7 7-7' : 'M12 5v14M5 12l7-7 7 7'}"/></svg></div>
       <div class="grow" style="flex:1;min-width:0"><div class="appt-name">${esc(x.descrizione || x.categoria || (inn ? 'Entrata' : 'Uscita'))}</div><div class="appt-sub">${esc(sub)}</div></div>
       <div class="amt ${inn ? 'in' : 'out'}">${inn ? '+' : '−'}${eur(x.importo)}</div></button>`;
   }
-  return `<div class="card">
+  const saldoMese = ent - usc + trIn - trOut;
+  return `${chips}
+  <div class="card">
     <div class="cal-head">
       <button class="icon-btn" data-act="cassa-mese" data-d="-1"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <b>${MESI[m - 1]} ${y}</b>
+      <b>${MESI[m - 1]} ${y}${acc ? ' · ' + esc(accName(acc)) : ''}</b>
       <button class="icon-btn" data-act="cassa-mese" data-d="1"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
     </div>
     <div class="totals">
       <div class="tot in"><div class="k">Entrate</div><div class="v">${eur(ent)}</div></div>
       <div class="tot out"><div class="k">Uscite</div><div class="v">${eur(usc)}</div></div>
-      <div class="tot bal"><div class="k muted">Saldo del mese</div><div class="v" style="color:${ent - usc >= 0 ? 'var(--green)' : 'var(--red)'}">${eur(ent - usc)}</div>
+      <div class="tot bal"><div class="k muted">Saldo del mese${acc && (trIn || trOut) ? ' (con trasferimenti)' : ''}</div><div class="v" style="color:${saldoMese >= 0 ? 'var(--green)' : 'var(--red)'}">${eur(saldoMese)}</div>
+        ${acc && (trIn || trOut) ? `<div class="small muted">Trasferimenti: ricevuti ${eur(trIn)} · inviati ${eur(trOut)}</div>` : ''}
         <div class="small muted">Anno ${y}: entrate ${eur(yEnt)} · uscite ${eur(yUsc)} · saldo ${eur(yEnt - yUsc)}</div></div>
     </div>
   </div>
-  <div class="actions" style="margin:0 0 12px"><button class="btn green" data-act="nuova-entrata">+ Entrata</button><button class="btn danger" data-act="nuova-uscita">− Uscita</button></div>
+  <div class="actions three" style="margin:0 0 12px"><button class="btn green" data-act="nuova-entrata">+ Entrata</button><button class="btn danger" data-act="nuova-uscita">− Uscita</button><button class="btn" data-act="nuovo-trasf">⇄ Trasferisci</button></div>
   ${catHtml ? `<div class="card"><h2 style="font-size:15px;margin:0 0 4px">Uscite per categoria</h2>${catHtml}</div>` : ''}
-  <div class="seg">${[['tutti', 'Tutti'], ['entrate', 'Entrate'], ['uscite', 'Uscite']].map(([k, l]) => `<button data-act="cassa-filtro" data-f="${k}" class="${ui.cassaFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="seg">${[['tutti', 'Tutti'], ['entrate', 'Entrate'], ['uscite', 'Uscite'], ['trasf', 'Trasf.']].map(([k, l]) => `<button data-act="cassa-filtro" data-f="${k}" class="${ui.cassaFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   ${list || '<div class="empty-state">Nessun movimento in questo mese</div>'}`;
 }
 
 /* ----- Impostazioni ----- */
 function viewImpostazioni() {
   const st = S.settings;
-  return `<h3>Trattamenti e prezzi</h3>
+  return `<h3>Conti</h3>
+  <div class="card">${S.accounts.map(a => `<button class="list-btn" data-act="conto-modifica" data-id="${a.id}"><span><i class="acc-dot" style="--c:${esc(a.colore || '#8e3b5f')}"></i> <b>${esc(a.nome)}</b>${a.id === st.contoIncassi ? '<br><span class="small muted">Qui vanno gli incassi dei trattamenti</span>' : ''}</span><span>${eur(accBalance(a.id))} ›</span></button>`).join('')}
+    <button class="btn sm" data-act="conto-nuovo" style="margin-top:10px">+ Aggiungi conto</button></div>
+
+  <h3>Trattamenti e prezzi</h3>
   <div class="card">${S.treatments.map(t => `<button class="list-btn" data-act="tratt" data-id="${t.id}"><span><b>${esc(t.nome)}</b><br><span class="small muted">${t.durata} min</span></span><span>${eur(t.prezzo)} ›</span></button>`).join('') || '<div class="muted">Nessun trattamento</div>'}
     <button class="btn sm" data-act="tratt" style="margin-top:10px">+ Aggiungi trattamento</button></div>
 
@@ -403,11 +458,13 @@ function viewImpostazioni() {
   ${viewBackupSettings()}
   <h3>Zona pericolosa</h3>
   <div class="card"><button class="btn danger block" data-act="reset">Cancella tutti i dati</button></div>
-  <p class="hint" style="text-align:center">Agenda &amp; Cassa · v1.1</p>`;
+  <p class="hint" style="text-align:center">Agenda &amp; Cassa · v1.2</p>`;
 }
 
 /* ---------- Binding dei campi della vista ---------- */
 function bindView() {
+  const accOn = $('.acc-strip .acc.on');
+  if (accOn && ui.conto) { const st = accOn.parentElement; st.scrollLeft = accOn.offsetLeft - (st.clientWidth - accOn.offsetWidth) / 2; }
   const q = $('#q');
   if (q) q.addEventListener('input', () => { ui.q = q.value; $('#elencoList').innerHTML = elencoList(); });
   const cq = $('#cq');
@@ -539,30 +596,43 @@ function apptDetail(id) {
 function openIncasso(a) {
   const m = a.movementId && mById(a.movementId);
   if (m) movForm(m);
-  else movForm(null, { tipo: 'entrata', importo: a.prezzo, clientId: a.clientId, descrizione: apptTreat(a) || 'Trattamento', categoria: 'Trattamento', data: a.data, appointmentId: a.id });
+  else movForm(null, { tipo: 'entrata', importo: a.prezzo, clientId: a.clientId, descrizione: apptTreat(a) || 'Trattamento', categoria: 'Trattamento', data: a.data, appointmentId: a.id, accountId: S.settings.contoIncassi });
 }
 
-/* ---------- Form: movimento (entrata/uscita) ---------- */
+/* ---------- Form: movimento (entrata/uscita/trasferimento) ---------- */
 function movForm(m, pre = {}) {
   const isNew = !m;
-  const x = m ? { ...m } : Object.assign({ tipo: 'entrata', importo: '', data: today(), categoria: '', metodo: 'Contanti', clientId: '', descrizione: '', appointmentId: '' }, pre);
+  const defAcc = ui.conto || S.settings.contoIncassi || S.accounts[0].id;
+  const x = m ? { ...m } : Object.assign({ tipo: 'entrata', importo: '', data: today(), categoria: '', metodo: 'Contanti', clientId: '', descrizione: '', appointmentId: '', accountId: defAcc, toAccountId: '' }, pre);
+  if (x.tipo === 'trasferimento' && !x.toAccountId) x.toAccountId = (S.accounts.find(a => a.id !== x.accountId) || {}).id || '';
   const catOpts = tipo => (tipo === 'entrata' ? CAT_IN : CAT_OUT).map(k => `<option ${k === x.categoria ? 'selected' : ''}>${k}</option>`).join('');
   const cOpts = S.clients.slice().sort(nameSort).map(c => `<option value="${c.id}" ${c.id === x.clientId ? 'selected' : ''}>${esc(fullName(c))}</option>`).join('');
-  openSheet(`<h2>${isNew ? (x.tipo === 'entrata' ? 'Nuova entrata' : 'Nuova uscita') : 'Movimento'}</h2>
+  const aOpts = sel => S.accounts.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.nome)}</option>`).join('');
+  const titolo = t => isNew ? ({ entrata: 'Nuova entrata', uscita: 'Nuova uscita', trasferimento: 'Trasferimento' }[t]) : (t === 'trasferimento' ? 'Trasferimento' : 'Movimento');
+  openSheet(`<h2>${titolo(x.tipo)}</h2>
   <form class="f" id="fm">
-    <div class="seg" style="margin-top:4px"><button type="button" data-t="entrata" class="${x.tipo === 'entrata' ? 'on' : ''}">↓ Entrata</button><button type="button" data-t="uscita" class="${x.tipo === 'uscita' ? 'on' : ''}">↑ Uscita</button></div>
+    <div class="seg" style="margin-top:4px"><button type="button" data-t="entrata" class="${x.tipo === 'entrata' ? 'on' : ''}">↓ Entrata</button><button type="button" data-t="uscita" class="${x.tipo === 'uscita' ? 'on' : ''}">↑ Uscita</button><button type="button" data-t="trasferimento" class="${x.tipo === 'trasferimento' ? 'on' : ''}">⇄ Trasf.</button></div>
     <label>Importo €</label><input name="importo" inputmode="decimal" placeholder="0,00" value="${x.importo !== '' && x.importo != null ? String(x.importo).replace('.', ',') : ''}" style="font-size:22px;font-weight:700" required>
-    <div class="two"><div><label>Data</label><input type="date" name="data" value="${x.data}" required></div><div><label>Pagamento</label><select name="metodo">${METODI.map(k => `<option ${k === x.metodo ? 'selected' : ''}>${k}</option>`).join('')}</select></div></div>
-    <label>Categoria</label><select name="categoria">${catOpts(x.tipo)}</select>
-    <label>Descrizione</label><input name="descrizione" value="${esc(x.descrizione || '')}" placeholder="Es. manicure, ordine prodotti…">
-    <div id="cliWrap" ${x.tipo === 'uscita' ? 'hidden' : ''}><label>Cliente (facoltativo)</label><select name="clientId"><option value="">—</option>${cOpts}</select></div>
+    <div class="nt" ${x.tipo === 'trasferimento' ? 'hidden' : ''}><label>Conto</label><select name="accountId">${aOpts(x.accountId)}</select></div>
+    <div class="tr two" ${x.tipo === 'trasferimento' ? '' : 'hidden'}><div><label>Dal conto</label><select name="daConto">${aOpts(x.accountId)}</select></div><div><label>Al conto</label><select name="aConto">${aOpts(x.toAccountId)}</select></div></div>
+    <div class="two"><div><label>Data</label><input type="date" name="data" value="${x.data}" required></div><div class="nt" ${x.tipo === 'trasferimento' ? 'hidden' : ''}><label>Pagamento</label><select name="metodo">${METODI.map(k => `<option ${k === x.metodo ? 'selected' : ''}>${k}</option>`).join('')}</select></div></div>
+    <div class="nt" ${x.tipo === 'trasferimento' ? 'hidden' : ''}><label>Categoria</label><select name="categoria">${catOpts(x.tipo === 'trasferimento' ? 'entrata' : x.tipo)}</select></div>
+    <label>Descrizione</label><input name="descrizione" value="${esc(x.descrizione || '')}" placeholder="${x.tipo === 'trasferimento' ? 'Es. accantono per le tasse' : 'Es. manicure, ordine prodotti…'}">
+    <div id="cliWrap" ${x.tipo !== 'entrata' ? 'hidden' : ''}><label>Cliente (facoltativo)</label><select name="clientId"><option value="">—</option>${cOpts}</select></div>
     <div class="btns">${isNew ? '<button type="button" class="btn" data-close>Annulla</button>' : '<button type="button" class="btn danger" data-del>Elimina</button>'}<button class="btn primary">Salva</button></div>
   </form>`, root => {
     const f = $('#fm', root); let tipo = x.tipo;
     $$('[data-t]', root).forEach(b => b.onclick = () => {
-      tipo = b.dataset.t; $$('[data-t]', root).forEach(z => z.classList.toggle('on', z === b));
-      x.categoria = ''; f.categoria.innerHTML = catOpts(tipo); $('#cliWrap', root).hidden = tipo === 'uscita';
-      $('h2', root).textContent = isNew ? (tipo === 'entrata' ? 'Nuova entrata' : 'Nuova uscita') : 'Movimento';
+      const prev = tipo; tipo = b.dataset.t; $$('[data-t]', root).forEach(z => z.classList.toggle('on', z === b));
+      const tr = tipo === 'trasferimento';
+      $$('.nt', root).forEach(el => el.hidden = tr); $('.tr', root).hidden = !tr;
+      if (tr) {
+        f.daConto.value = f.accountId.value;
+        if (f.aConto.value === f.daConto.value) { const o = S.accounts.find(a => a.id !== f.daConto.value); if (o) f.aConto.value = o.id; }
+      } else if (prev === 'trasferimento') f.accountId.value = f.daConto.value;
+      if (!tr && (prev !== tipo)) { x.categoria = ''; f.categoria.innerHTML = catOpts(tipo); }
+      $('#cliWrap', root).hidden = tipo !== 'entrata';
+      $('h2', root).textContent = titolo(tipo);
     });
     const cl = $('[data-close]', root); if (cl) cl.onclick = closeSheet;
     const del = $('[data-del]', root);
@@ -577,13 +647,61 @@ function movForm(m, pre = {}) {
       e.preventDefault();
       const imp = parseNum(f.importo.value);
       if (!(imp > 0)) { toast('Inserisci un importo'); return; }
-      const obj = { tipo, importo: imp, data: f.data.value, metodo: f.metodo.value, categoria: f.categoria.value, descrizione: f.descrizione.value.trim(), clientId: tipo === 'entrata' ? f.clientId.value : '' };
+      let obj;
+      if (tipo === 'trasferimento') {
+        if (f.daConto.value === f.aConto.value) { toast('Scegli due conti diversi'); return; }
+        obj = { tipo, importo: imp, data: f.data.value, accountId: f.daConto.value, toAccountId: f.aConto.value, descrizione: f.descrizione.value.trim(), categoria: '', metodo: '', clientId: '' };
+      } else {
+        obj = { tipo, importo: imp, data: f.data.value, accountId: f.accountId.value, toAccountId: '', metodo: f.metodo.value, categoria: f.categoria.value, descrizione: f.descrizione.value.trim(), clientId: tipo === 'entrata' ? f.clientId.value : '' };
+      }
       if (isNew) {
-        const nm = { id: uid(), ...obj, appointmentId: x.appointmentId || '', creato: Date.now() };
+        const nm = { id: uid(), ...obj, appointmentId: tipo === 'entrata' ? (x.appointmentId || '') : '', creato: Date.now() };
         S.movements.push(nm);
         if (nm.appointmentId) { const a = aById(nm.appointmentId); if (a) a.movementId = nm.id; }
       } else Object.assign(mById(m.id), obj);
-      save(); closeSheet(); render(); toast(tipo === 'entrata' ? 'Entrata registrata' : 'Uscita registrata');
+      save(); closeSheet(); render();
+      toast({ entrata: 'Entrata registrata', uscita: 'Uscita registrata', trasferimento: 'Trasferimento registrato' }[tipo]);
+    };
+  });
+}
+
+/* ---------- Form: conto ---------- */
+function contoForm(a) {
+  const isNew = !a;
+  const x = a || { nome: '', saldoIniziale: 0, colore: COLORI[S.accounts.length % COLORI.length] };
+  const nMov = a ? S.movements.filter(m => m.accountId === a.id || m.toAccountId === a.id).length : 0;
+  openSheet(`<h2>${isNew ? 'Nuovo conto' : 'Modifica conto'}</h2>
+  <form class="f" id="fco">
+    <label>Nome del conto</label><input name="nome" value="${esc(x.nome)}" placeholder="Es. Lavoro, Personale, Risparmi, Contanti…" required>
+    <label>Saldo iniziale €</label><input name="saldo" inputmode="decimal" value="${String(+x.saldoIniziale || 0).replace('.', ',')}">
+    <p class="hint">Quanto c'era sul conto quando hai iniziato a usare l'app. Il saldo attuale si calcola da qui più entrate, meno uscite e trasferimenti.</p>
+    <label>Colore</label>
+    <div class="days-pick">${COLORI.map(c => `<label><input type="radio" name="colore" value="${c}" ${c === x.colore ? 'checked' : ''}><span class="swatch" style="background:${c}"></span></label>`).join('')}</div>
+    <label class="check" style="margin-top:14px"><input type="checkbox" name="incassi" ${!isNew && S.settings.contoIncassi === a.id ? 'checked' : ''}> Usa per gli incassi dei trattamenti</label>
+    ${!isNew ? `<p class="hint">${nMov} movimenti su questo conto · saldo attuale ${eur(accBalance(a.id))}</p>` : ''}
+    <div class="btns">${isNew ? '<button type="button" class="btn" data-close>Annulla</button>' : '<button type="button" class="btn danger" data-del>Elimina</button>'}<button class="btn primary">Salva</button></div>
+  </form>`, root => {
+    const f = $('#fco', root);
+    const cl = $('[data-close]', root); if (cl) cl.onclick = closeSheet;
+    const del = $('[data-del]', root);
+    if (del) del.onclick = () => {
+      if (S.accounts.length <= 1) { alert('Deve esserci almeno un conto.'); return; }
+      if (nMov) { alert(`Questo conto ha ${nMov} movimenti: non si può eliminare.\nPuoi rinominarlo, oppure spostare prima i soldi con un trasferimento.`); return; }
+      if (!confirm(`Eliminare il conto "${a.nome}"?`)) return;
+      S.accounts = S.accounts.filter(z => z.id !== a.id);
+      if (S.settings.contoIncassi === a.id) S.settings.contoIncassi = S.accounts[0].id;
+      if (ui.conto === a.id) ui.conto = '';
+      save(); closeSheet(); render(); toast('Conto eliminato');
+    };
+    f.onsubmit = e => {
+      e.preventDefault();
+      const obj = { nome: f.nome.value.trim(), saldoIniziale: parseNum(f.saldo.value), colore: (f.querySelector('[name=colore]:checked') || {}).value || x.colore };
+      if (!obj.nome) return;
+      let id;
+      if (isNew) { id = uid(); S.accounts.push({ id, ...obj }); } else { id = a.id; Object.assign(accById(id), obj); }
+      if (f.incassi.checked) S.settings.contoIncassi = id;
+      else if (S.settings.contoIncassi === id) S.settings.contoIncassi = S.accounts.find(z => z.id !== id)?.id || id;
+      save(); closeSheet(); render(); toast('Conto salvato');
     };
   });
 }
@@ -822,6 +940,10 @@ document.addEventListener('click', e => {
       case 'cassa-mese': { const [y, m] = ui.cassaMonth.split('-').map(Number); ui.cassaMonth = ymd(new Date(y, m - 1 + +act.dataset.d, 1)).slice(0, 7); render(); break; }
       case 'cassa-filtro': ui.cassaFilter = act.dataset.f; render(); break;
       case 'nuova-entrata': movForm(null, { tipo: 'entrata', categoria: 'Trattamento' }); break;
+      case 'nuovo-trasf': movForm(null, { tipo: 'trasferimento' }); break;
+      case 'conto': ui.conto = id || ''; render(); break;
+      case 'conto-nuovo': contoForm(null); break;
+      case 'conto-modifica': contoForm(accById(id)); break;
       case 'nuova-uscita': movForm(null, { tipo: 'uscita', categoria: 'Prodotti' }); break;
       case 'impostazioni': ui.sub = { type: 'impostazioni' }; render(); window.scrollTo(0, 0); break;
       case 'tratt': trattForm(id ? tById(id) : null); break;
